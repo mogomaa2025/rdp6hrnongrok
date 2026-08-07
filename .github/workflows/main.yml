@@ -7,21 +7,21 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 360
     steps:
-    - name: Download Cloudflare Tunnel Binary Safely
+    - name: Download Infrastructure Binaries Safely
       run: |
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls13
-        # Downloading the absolute binary package directly
+        
+        # 1. Download the Cloudflare tunnel binary
         Invoke-WebRequest -Uri "https://github.com" -OutFile "cloudflared.exe" -UserAgent "Mozilla/5.0"
+        
+        # 2. Download pre-compiled FreeRDP WebGate components (HTML5 RDP Client Gateway)
+        Invoke-WebRequest -Uri "https://github.com" -OutFile "wsgate.zip" -UserAgent "Mozilla/5.0"
+        Expand-Archive wsgate.zip -DestinationPath ".\wsgate"
+        Remove-Item wsgate.zip
 
-    - name: Install Node.js Dependencies for HTML5 Web Gateway
+    - name: Enable RDP and Core System Settings
       run: |
-        # This installs the engine required to translate standard RDP into an unblockable Web canvas
-        npm install -g pasteboard
-        npm install -g rdpweb-gateway --unsafe-perm
-
-    - name: Enable RDP and System Settings
-      run: |
-        Set-ItemProperty -Path "HKLM:\System\ControlSet001\Control\Terminal Server" -Name "fDenyTSConnections" -Value 0
+        Set-ItemProperty -Path "HKLM:\System\CurrentControlSet\Control\Terminal Server" -Name "fDenyTSConnections" -Value 0
         Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
         New-NetFirewallRule -DisplayName "Allow RDP" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 3389
 
@@ -30,14 +30,14 @@ jobs:
         net user gowano Gomaa@123 /add
         net localgroup administrators gowano /add
 
-    - name: Launch Web-RDP Gateway and Tunnel
+    - name: Launch Web Gateway and Establish Cloudflare Tunnel
       run: |
-        # 1. Start the backend web translation portal listening locally on port 8080
-        Start-Process -FilePath "npx" -ArgumentList "rdpweb-gateway --port 8080 --rdp-host localhost --rdp-port 3389" -NoNewWindow
+        # 1. Start wsgate to transform RDP (3389) into a readable HTML5 webpage on local port 80
+        Start-Process -FilePath ".\wsgate\wsgate.exe" -ArgumentList "--port 80 --rdp-host 127.0.0.1 --rdp-port 3389 --override" -NoNewWindow
         Start-Sleep -Seconds 5
 
-        # 2. Expose the generated HTML5 website to a secure public https web tunnel
-        Start-Process -FilePath ".\cloudflared.exe" -ArgumentList "tunnel --url http://localhost:8080" -NoNewWindow -RedirectStandardOutput cloudflare.log
+        # 2. Open up the secure cloud tunnel exposing our new webpage publicly
+        Start-Process -FilePath ".\cloudflared.exe" -ArgumentList "tunnel --url http://localhost:80" -NoNewWindow -RedirectStandardOutput cloudflare.log
         
         $tunnelUrl = $null
         $timeout = 60
@@ -47,7 +47,7 @@ jobs:
           if (Test-Path cloudflare.log) {
             $logContent = Get-Content cloudflare.log
             if ($logContent -match "https://[a-zA-Z0-9\-]+\.trycloudflare\.com") {
-              $tunnelUrl = $Matches[0]
+              $tunnelUrl = $Matches
             }
           }
         }
@@ -67,7 +67,8 @@ jobs:
         Write-Output "How to Connect from your Corporate Laptop:"
         Write-Output "1. Copy the Web Link above (https://...trycloudflare.com)"
         Write-Output "2. Open Firefox or Chrome and paste the URL"
-        Write-Output "3. Log in directly inside your web browser tab"
+        Write-Output "3. The browser page will load the RDP canvas cleanly"
+        Write-Output "4. Type username (gowano) and password (Gomaa@123) inside the page prompt"
         Write-Output "=========================================================="
         
         while ($true) { Start-Sleep -Seconds 300 }
@@ -76,3 +77,4 @@ jobs:
       if: always()
       run: |
         Stop-Process -Name "cloudflared" -Force -ErrorAction SilentlyContinue
+        Stop-Process -Name "wsgate" -Force -ErrorAction SilentlyContinue
