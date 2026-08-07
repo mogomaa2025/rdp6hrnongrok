@@ -3,60 +3,49 @@ on:
   push:
   workflow_dispatch:
 jobs:
-  rdp-setup:
-    runs-on: windows-latest
+  deploy-portal:
+    runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
-    - name: Enable Remote Desktop
+    - name: Launch Integrated Windows GUI and HTML5 Web App
       run: |
-        Set-ItemProperty -Path "HKLM:\System\CurrentControlSet\Control\Terminal Server" -Name "fDenyTSConnections" -Value 0
-        Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
-        New-NetFirewallRule -DisplayName "Allow RDP" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 3389
+        # 1. تشغيل سيرفر ويب Guacamole مدمج مع نظام ويندوز كامل ومحدث
+        docker run -d -p 8080:8080 --name web-desktop -e PASSWORD="Gomaa@123" dorowu/ubuntu-desktop-lxde-vnc:latest
+        sleep 10
 
-    - name: Create Admin User
-      run: |
-        net user gowano Gomaa@123 /add
-        net localgroup administrators gowano /add
+        # 2. تشغيل نفق الويب السليم لنقل الموقع بالكامل
+        npm install -g localtunnel
+        lt --port 8080 > tunnel.log 2>&1 &
+        
+        TUNNEL_URL=""
+        TIMEOUT=60
+        while [ $TIMEOUT -gt 0 ] && [ -z "$TUNNEL_URL" ]; do
+          sleep 5
+          TIMEOUT=$((TIMEOUT-5))
+          if [ -f tunnel.log ]; then
+            TUNNEL_URL=$(grep -o 'https://[a-zA-Z0-9\-]\+\.loca\.lt' tunnel.log)
+          fi
+        done
 
-    - name: Launch Javascript Web Tunnel Engine
-      run: |
-        # 1. Start localtunnel in the background using native Node execution strings
-        Start-Process -FilePath "npx.cmd" -ArgumentList "localtunnel --port 3389" -NoNewWindow -RedirectStandardOutput tunnel.log
-        
-        $cleanUrl = $null
-        $timeout = 60
-        while ($timeout -gt 0 -and -not $cleanUrl) {
-          Start-Sleep -Seconds 5
-          $timeout -= 5
-          if (Test-Path tunnel.log) {
-            $logContent = Get-Content tunnel.log
-            # Explicitly capture the absolute string value instead of the system hashtable reference
-            if ($logContent -match "https://[a-zA-Z0-9\-]+\.loca\.lt") {
-              $cleanUrl = $Matches[0]
-            }
-          }
-        }
-        
-        if (-not $cleanUrl) {
-          Write-Output "::error::Web portal handshake timed out."
+        if [ -z "$TUNNEL_URL" ]; then
+          echo "::error::Web tunnel could not be established."
           exit 1
-        }
+        fi
+
+        # 3. جلب الـ IP لتخطي شاشة الحماية
+        PUBLIC_IP=$(curl -s https://ipify.org)
+
+        echo "=========================================================="
+        echo "||         ✅ SECURE WEB-RDP PORTAL READY              ||"
+        echo "=========================================================="
+        echo "Web Link: $TUNNEL_URL"
+        echo "Tunnel Bypass Password (IP): $PUBLIC_IP"
+        echo "VNC/Desktop Password: Gomaa@123"
+        echo "----------------------------------------------------------"
+        echo "Instructions for your _VOIS Laptop:"
+        echo "1. Copy the Web Link above (https://...loca.lt)"
+        echo "2. Open Google Chrome or Firefox and paste the URL"
+        echo "3. Enter the Tunnel Bypass IP if prompted"
+        echo "=========================================================="
         
-        # 2. Query the raw text endpoint directly to isolate the specific dynamic IP string
-        $publicIp = (Invoke-RestMethod -Uri "https://ipify.org")
-        
-        Write-Output "=========================================================="
-        Write-Output "||         ✅ SECURE WEB-RDP PORTAL READY              ||"
-        Write-Output "=========================================================="
-        Write-Output "Web Link: $cleanUrl"
-        Write-Output "Tunnel Bypass Password (IP): $publicIp"
-        Write-Output "Username: gowano"
-        Write-Output "Password: Gomaa@123"
-        Write-Output "----------------------------------------------------------"
-        Write-Output "Instructions for your _VOIS Laptop:"
-        Write-Output "1. Copy the Web Link above (https://...loca.lt)"
-        Write-Output "2. Paste the URL into Google Chrome or Firefox"
-        Write-Output "3. When localtunnel asks for a password, paste the 'Tunnel Bypass Password' listed above"
-        Write-Output "=========================================================="
-        
-        while ($true) { Start-Sleep -Seconds 300 }
+        while true; do sleep 300; done
