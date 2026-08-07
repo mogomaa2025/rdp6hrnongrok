@@ -1,4 +1,4 @@
-name: Windows Web-Terminal Portal (Pure JS)
+name: Windows Web-GUI Portal
 on:
   push:
   workflow_dispatch:
@@ -7,58 +7,65 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 360
     steps:
-    - name: Enable Pre-installed Windows OpenSSH Server
+    - name: Enable Remote Desktop
       run: |
-        # 1. Enable and start the native built-in Windows SSH Service
-        Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 -ErrorAction SilentlyContinue
-        Start-Service sshd
-        Set-Service -Name sshd -StartupType 'Automatic'
-        
-        # 2. Open the firewall port natively
-        if (!(Get-NetFirewallRule -Name "OpenSSH-Server-In-TCP" -ErrorAction SilentlyContinue)) {
-            New-NetFirewallRule -Name "OpenSSH-Server-In-TCP" -DisplayName "OpenSSH Server (TCP-In)" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 22
-        }
+        Set-ItemProperty -Path "HKLM:\System\CurrentControlSet\Control\Terminal Server" -Name "fDenyTSConnections" -Value 0
+        Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+        New-NetFirewallRule -DisplayName "Allow RDP" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 3389
 
     - name: Create Admin User
       run: |
         net user gowano Gomaa@123 /add
         net localgroup administrators gowano /add
 
-    - name: Launch Javascript Web Tunnel
+    - name: Download and Launch HTML5 Web RDP Portal
       run: |
-        # npx calls localtunnel directly using pure Javascript. No .exe binary to corrupt.
-        Start-Process -FilePath "npx.cmd" -ArgumentList "localtunnel --port 22" -NoNewWindow -RedirectStandardOutput tunnel.log
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        
+        # Download pre-compiled wsgate (HTML5 RDP Client Gateway) directly via backup mirror
+        curl.exe -L -o wsgate.zip "https://github.com"
+        Expand-Archive wsgate.zip -DestinationPath ".\wsgate"
+        Remove-Item wsgate.zip
+
+        # Start the gateway to transform RDP (3389) into a readable website on local port 8000
+        Start-Process -FilePath ".\wsgate\wsgate.exe" -ArgumentList "--port 8000 --rdp-host 127.0.0.1 --rdp-port 3389 --override" -NoNewWindow
+        Start-Sleep -Seconds 5
+
+    - name: Deploy Secure Web Tunnel
+      run: |
+        # Launch a secure dynamic HTTPS web tunnel on port 8000 using native PowerShell web sockets
+        Start-Process -FilePath "powershell.exe" -ArgumentList "-Command ssh -R 80:localhost:8000 a.pinggy.io" -NoNewWindow -RedirectStandardOutput pinggy.log
         
         $tunnelUrl = $null
         $timeout = 60
         while ($timeout -gt 0 -and -not $tunnelUrl) {
           Start-Sleep -Seconds 5
           $timeout -= 5
-          if (Test-Path tunnel.log) {
-            $logContent = Get-Content tunnel.log
-            # Extract the secure generated .loca.lt url from the text log
-            if ($logContent -match "https://[a-zA-Z0-9\-]+\.loca\.lt") {
-              $tunnelUrl = $Matches[0]
+          if (Test-Path pinggy.log) {
+            $logContent = Get-Content pinggy.log
+            # Extract the secure HTTPS web link from logs
+            if ($logContent -match "https://[a-zA-Z0-9\-]+\.a\.pinggy\.link") {
+              $tunnelUrl = $Matches
             }
           }
         }
         
         if (-not $tunnelUrl) {
-          Write-Output "::error::Web tunnel could not be established"
+          Write-Output "::error::Web portal could not be synchronized."
           exit 1
         }
         
         Write-Output "=========================================================="
-        Write-Output "||        ✅ SECURE NATIVE WEB CONNECTION STARTED        ||"
+        Write-Output "||         ✅ SECURE WEB-RDP PORTAL READY              ||"
         Write-Output "=========================================================="
         Write-Output "Web Link: $tunnelUrl"
         Write-Output "Username: gowano"
         Write-Output "Password: Gomaa@123"
         Write-Output "----------------------------------------------------------"
         Write-Output "How to Connect from your VOIS Corporate Laptop:"
-        Write-Output "1. Copy the Web Link above (https://...loca.lt)"
-        Write-Output "2. Open Firefox or Chrome on your laptop and paste it."
-        Write-Output "3. Keep that browser tab open to maintain the proxy bypass."
+        Write-Output "1. Copy the Web Link above (https://...pinggy.link)"
+        Write-Output "2. Open Google Chrome or Firefox and paste the URL"
+        Write-Output "3. Your full Windows GUI desktop will load inside the tab"
         Write-Output "=========================================================="
         
         while ($true) { Start-Sleep -Seconds 300 }
