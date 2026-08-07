@@ -7,48 +7,46 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
-    - name: Launch Integrated Windows GUI and HTML5 Web App
+    - name: Launch Docker Gateway & Secure Cloudflare Tunnel
       run: |
-        # 1. تشغيل سيرفر الويب وتغيير البورت لـ 80 لضمان التوافق الكامل
+        # 1. Boot up the local HTML5 desktop server on port 80
         docker run -d -p 80:80 --name web-desktop -e PASSWORD="Gomaa@123" dorowu/ubuntu-desktop-lxde-vnc:latest
         
-        echo "Waiting for the web server to completely boot up..."
-        # زيادة وقت الانتظار لـ 45 ثانية لضمان أن السيرفر يعمل بالداخل بنسبة 100%
+        echo "Waiting for backend serialization engines to initialize..."
         sleep 45
 
-        # 2. تشغيل نفق الويب السليم على بورت 80
-        npm install -g localtunnel
-        lt --port 80 > tunnel.log 2>&1 &
+        # 2. Grab the cloudflared binary cleanly using the Linux kernel toolchain
+        curl -L -o cloudflared https://github.com
+        chmod +x cloudflared
+
+        # 3. Fire up the public anonymous tunnel wrapper pointing directly to port 80
+        ./cloudflared tunnel --url http://localhost:80 > cloudflare.log 2>&1 &
         
         TUNNEL_URL=""
         TIMEOUT=60
         while [ $TIMEOUT -gt 0 ] && [ -z "$TUNNEL_URL" ]; do
           sleep 5
           TIMEOUT=$((TIMEOUT-5))
-          if [ -f tunnel.log ]; then
-            TUNNEL_URL=$(grep -o 'https://[a-zA-Z0-9\-]\+\.loca\.lt' tunnel.log)
+          if [ -f cloudflare.log ]; then
+            TUNNEL_URL=$(grep -o 'https://[a-zA-Z0-9\-]\+\.trycloudflare\.com' cloudflare.log | head -n 1)
           fi
         done
 
         if [ -z "$TUNNEL_URL" ]; then
-          echo "::error::Web tunnel could not be established."
+          echo "::error::Web portal could not be synchronized."
           exit 1
         fi
 
-        # 3. جلب الـ IP الصافي بدون حظر أو تحويل 302
-        PUBLIC_IP=$(curl -s https://ifconfig.me)
-
         echo "=========================================================="
-        echo "||         ✅ SECURE WEB-RDP PORTAL READY              ||"
+        echo "||         ✅ SECURE WEB-RDP PORTAL DEPLOYED            ||"
         echo "=========================================================="
         echo "Web Link: $TUNNEL_URL"
-        echo "Tunnel Bypass Password (IP): $PUBLIC_IP"
-        echo "VNC/Desktop Password: Gomaa@123"
+        echo "Desktop Password: Gomaa@123"
         echo "----------------------------------------------------------"
         echo "Instructions for your _VOIS Laptop:"
-        echo "1. Copy the Web Link above (https://...loca.lt)"
+        echo "1. Copy the Web Link above (https://...trycloudflare.com)"
         echo "2. Open Google Chrome or Firefox and paste the URL"
-        echo "3. Enter the Tunnel Bypass IP if prompted"
+        echo "3. The browser will handle the secure proxy and open cleanly"
         echo "=========================================================="
         
         while true; do sleep 300; done
