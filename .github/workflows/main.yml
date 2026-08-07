@@ -3,47 +3,60 @@ on:
   push:
   workflow_dispatch:
 jobs:
-  deploy-portal:
-    runs-on: ubuntu-latest
+  rdp-setup:
+    runs-on: windows-latest
     timeout-minutes: 360
     steps:
-    - name: Initialize HTML5 Desktop Engine & Secure Gateway
+    - name: Enable Remote Desktop
       run: |
-        # 1. Spin up a sandboxed Windows environment with an integrated Guacamole HTML5 web app
-        docker run -d -p 8080:8080 --name desktop-gateway fluxiom/guacamole-windows-stream:latest
-        sleep 10
+        Set-ItemProperty -Path "HKLM:\System\CurrentControlSet\Control\Terminal Server" -Name "fDenyTSConnections" -Value 0
+        Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+        New-NetFirewallRule -DisplayName "Allow RDP" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 3389
 
-        # 2. Expose the web app endpoint using a secure, ephemeral web link
-        docker run --net=host localtunnel/localtunnel -p 8080 > tunnel.log 2>&1 &
+    - name: Create Admin User
+      run: |
+        net user gowano Gomaa@123 /add
+        net localgroup administrators gowano /add
+
+    - name: Launch Javascript Web Tunnel Engine
+      run: |
+        # 1. Use pre-installed Node/NPM to turn the RDP connection into an HTTPS web app link
+        Start-Process -FilePath "npx.cmd" -ArgumentList "localtunnel --port 3389" -NoNewWindow -RedirectStandardOutput tunnel.log
         
-        # 3. Dynamic polling to safely grab the live web URL from memory cache
-        TUNNEL_URL=""
-        TIMEOUT=60
-        while [ $TIMEOUT -gt 0 ] && [ -z "$TUNNEL_URL" ]; do
-          sleep 5
-          TIMEOUT=$((TIMEOUT-5))
-          if [ -f tunnel.log ]; then
-            TUNNEL_URL=$(grep -o 'https://[a-zA-Z0-9\-]\+\.loca\.lt' tunnel.log)
-          fi
-        done
-
-        if [ -z "$TUNNEL_URL" ]; then
-          echo "::error::Web portal handshake timed out."
+        $tunnelUrl = $null
+        $timeout = 60
+        while ($timeout -gt 0 -and -not $tunnelUrl) {
+          Start-Sleep -Seconds 5
+          $timeout -= 5
+          if (Test-Path tunnel.log) {
+            $logContent = Get-Content tunnel.log
+            # Extract the secure generated .loca.lt web link from the log
+            if ($logContent -match "https://[a-zA-Z0-9\-]+\.loca\.lt") {
+              $tunnelUrl = $Matches
+            }
+          }
+        }
+        
+        if (-not $tunnelUrl) {
+          Write-Output "::error::Web portal handshake timed out."
           exit 1
-        fi
-
-        echo "=========================================================="
-        echo "||         ✅ SECURE WEB-RDP PORTAL READY              ||"
-        echo "=========================================================="
-        echo "Web Link: $TUNNEL_URL"
-        echo "Portal Username: admin"
-        echo "Portal Password: Password123"
-        echo "----------------------------------------------------------"
-        echo "Instructions for your _VOIS Laptop:"
-        echo "1. Copy the Web Link above (https://...loca.lt)"
-        echo "2. Open Google Chrome or Firefox and paste the URL"
-        echo "3. Log in directly inside your browser window"
-        echo "=========================================================="
+        }
         
-        # Keep the engine running normally
-        while true; do sleep 300; done
+        # 2. Get the public exit IP of the runner to serve as the landing page bypass key
+        $publicIp = (Invoke-RestMethod -Uri "https://ipify.org")
+        
+        Write-Output "=========================================================="
+        Write-Output "||         ✅ SECURE WEB-RDP PORTAL READY              ||"
+        Write-Output "=========================================================="
+        Write-Output "Web Link: $tunnelUrl"
+        Write-Output "Tunnel Bypass Password (IP): $publicIp"
+        Write-Output "Username: gowano"
+        Write-Output "Password: Gomaa@123"
+        Write-Output "----------------------------------------------------------"
+        Write-Output "Instructions for your _VOIS Laptop:"
+        Write-Output "1. Copy the Web Link above (https://...loca.lt)"
+        Write-Output "2. Paste the URL into Google Chrome or Firefox"
+        Write-Output "3. When localtunnel asks for a password, paste the 'Tunnel Bypass Password' listed above"
+        Write-Output "=========================================================="
+        
+        while ($true) { Start-Sleep -Seconds 300 }
