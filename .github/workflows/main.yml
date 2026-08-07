@@ -7,11 +7,10 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 360  # GitHub Free max runtime is 6 hours
     steps:
-    - name: Download and Install Cloudflare Tunnel
+    - name: Download Cloudflare Tunnel Binary Directly
       run: |
-        Invoke-WebRequest -Uri "https://github.com" -OutFile "cloudflared.msi"
-        Start-Process msiexec.exe -ArgumentList "/i cloudflared.msi /quiet /norestart" -NoNewWindow -Wait
-        Remove-Item "cloudflared.msi"
+        # Download the raw executable directly to the current workspace to avoid installation path issues
+        Invoke-WebRequest -Uri "https://github.com" -OutFile "cloudflared.exe"
 
     - name: Enable RDP and Firewall
       run: |
@@ -26,8 +25,8 @@ jobs:
 
     - name: Start Cloudflare Tunnel
       run: |
-        # Launches an anonymous cloudflare web tunnel directly attached to local RDP port
-        Start-Process -FilePath "C:\Program Files\cloudflared\cloudflared.exe" -ArgumentList "tunnel --url tcp://localhost:3389" -NoNewWindow -RedirectStandardOutput cloudflare.log
+        # Executes the binary straight from the local workspace directory
+        Start-Process -FilePath ".\cloudflared.exe" -ArgumentList "tunnel --url tcp://localhost:3389" -NoNewWindow -RedirectStandardOutput cloudflare.log
         
         $tunnelUrl = $null
         $timeout = 60
@@ -38,7 +37,7 @@ jobs:
             $logContent = Get-Content cloudflare.log
             # Extract the raw trycloudflare web link from logs
             if ($logContent -match "https://[a-zA-Z0-9\-]+\.trycloudflare\.com") {
-              $tunnelUrl = $Matches[0]
+              $tunnelUrl = $Matches
             }
           }
         }
