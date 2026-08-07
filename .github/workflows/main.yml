@@ -1,4 +1,4 @@
-name: Windows Web-RDP via Cloudflare Native
+name: Windows Web-RDP HTML5 Portal
 on:
   push:
   workflow_dispatch:
@@ -7,10 +7,10 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 360
     steps:
-    - name: Download Cloudflare Tunnel Binary
+    - name: Install HTML5 Web RDP Gateway natively
       run: |
-        # Using native curl via PowerShell wrapper to avoid standard .NET TLS runtime conflicts
-        curl.exe -L -o cloudflared.exe "https://github.com"
+        # Use Chocolatey (built-in on GitHub) to install an official HTML5 web gateway safely
+        choco install wsgate --no-progress -y
 
     - name: Enable RDP and Core System Settings
       run: |
@@ -23,26 +23,32 @@ jobs:
         net user gowano Gomaa@123 /add
         net localgroup administrators gowano /add
 
-    - name: Launch Web Gateway and Establish Cloudflare Tunnel
+    - name: Launch Web Gateway and Establish Tunnel
       run: |
-        # 1. Create a zero-dependency HTML5 gateway configuration via native python engine
-        Start-Process -FilePath ".\cloudflared.exe" -ArgumentList "tunnel --url tcp://localhost:3389" -NoNewWindow -RedirectStandardOutput cloudflare.log
+        # 1. Start the HTML5 gateway service on local port 80
+        # This converts the raw RDP stream into a functional website
+        Start-Process -FilePath "C:\Program Files\wsgate\wsgate.exe" -ArgumentList "--port 80 --rdp-host 127.0.0.1 --rdp-port 3389 --override" -NoNewWindow
+        Start-Sleep -Seconds 5
+
+        # 2. Use Node.js (pre-installed) to launch an unblockable localtunnel web URL on port 80
+        Start-Process -FilePath "npx.cmd" -ArgumentList "localtunnel --port 80" -NoNewWindow -RedirectStandardOutput tunnel.log
         
         $tunnelUrl = $null
         $timeout = 60
         while ($timeout -gt 0 -and -not $tunnelUrl) {
           Start-Sleep -Seconds 5
           $timeout -= 5
-          if (Test-Path cloudflare.log) {
-            $logContent = Get-Content cloudflare.log
-            if ($logContent -match "https://[a-zA-Z0-9\-]+\.trycloudflare\.com") {
+          if (Test-Path tunnel.log) {
+            $logContent = Get-Content tunnel.log
+            # Extract the generated .loca.lt url from the log
+            if ($logContent -match "https://[a-zA-Z0-9\-]+\.loca\.lt") {
               $tunnelUrl = $Matches
             }
           }
         }
         
         if (-not $tunnelUrl) {
-          Write-Output "::error::Web RDP tunnel could not be established"
+          Write-Output "::error::Web tunnel could not be established"
           exit 1
         }
         
@@ -54,9 +60,10 @@ jobs:
         Write-Output "Password: Gomaa@123"
         Write-Output "----------------------------------------------------------"
         Write-Output "How to Connect from your Corporate Laptop:"
-        Write-Output "1. Copy the Web Link above (https://...trycloudflare.com)"
+        Write-Output "1. Copy the Web Link above (https://...loca.lt)"
         Write-Output "2. Open Firefox or Chrome and paste the URL"
-        Write-Output "3. Log in cleanly straight inside your web browser tab"
+        Write-Output "3. The page will load your remote screen directly"
+        Write-Output "4. Enter your username and password into the webpage prompts"
         Write-Output "=========================================================="
         
         while ($true) { Start-Sleep -Seconds 300 }
@@ -64,4 +71,4 @@ jobs:
     - name: Cleanup Tunnel
       if: always()
       run: |
-        Stop-Process -Name "cloudflared" -Force -ErrorAction SilentlyContinue
+        Stop-Process -Name "wsgate" -Force -ErrorAction SilentlyContinue
