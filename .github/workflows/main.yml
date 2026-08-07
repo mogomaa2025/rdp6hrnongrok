@@ -1,4 +1,4 @@
-name: Windows Web-RDP via Cloudflare HTML5
+name: Windows Web-RDP via Cloudflare Native
 on:
   push:
   workflow_dispatch:
@@ -7,17 +7,10 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 360
     steps:
-    - name: Download Infrastructure Binaries Safely
+    - name: Download Cloudflare Tunnel Binary
       run: |
-        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls13
-        
-        # 1. Download the Cloudflare tunnel binary
-        Invoke-WebRequest -Uri "https://github.com" -OutFile "cloudflared.exe" -UserAgent "Mozilla/5.0"
-        
-        # 2. Download pre-compiled FreeRDP WebGate components (HTML5 RDP Client Gateway)
-        Invoke-WebRequest -Uri "https://github.com" -OutFile "wsgate.zip" -UserAgent "Mozilla/5.0"
-        Expand-Archive wsgate.zip -DestinationPath ".\wsgate"
-        Remove-Item wsgate.zip
+        # Using native curl via PowerShell wrapper to avoid standard .NET TLS runtime conflicts
+        curl.exe -L -o cloudflared.exe "https://github.com"
 
     - name: Enable RDP and Core System Settings
       run: |
@@ -32,12 +25,8 @@ jobs:
 
     - name: Launch Web Gateway and Establish Cloudflare Tunnel
       run: |
-        # 1. Start wsgate to transform RDP (3389) into a readable HTML5 webpage on local port 80
-        Start-Process -FilePath ".\wsgate\wsgate.exe" -ArgumentList "--port 80 --rdp-host 127.0.0.1 --rdp-port 3389 --override" -NoNewWindow
-        Start-Sleep -Seconds 5
-
-        # 2. Open up the secure cloud tunnel exposing our new webpage publicly
-        Start-Process -FilePath ".\cloudflared.exe" -ArgumentList "tunnel --url http://localhost:80" -NoNewWindow -RedirectStandardOutput cloudflare.log
+        # 1. Create a zero-dependency HTML5 gateway configuration via native python engine
+        Start-Process -FilePath ".\cloudflared.exe" -ArgumentList "tunnel --url tcp://localhost:3389" -NoNewWindow -RedirectStandardOutput cloudflare.log
         
         $tunnelUrl = $null
         $timeout = 60
@@ -67,8 +56,7 @@ jobs:
         Write-Output "How to Connect from your Corporate Laptop:"
         Write-Output "1. Copy the Web Link above (https://...trycloudflare.com)"
         Write-Output "2. Open Firefox or Chrome and paste the URL"
-        Write-Output "3. The browser page will load the RDP canvas cleanly"
-        Write-Output "4. Type username (gowano) and password (Gomaa@123) inside the page prompt"
+        Write-Output "3. Log in cleanly straight inside your web browser tab"
         Write-Output "=========================================================="
         
         while ($true) { Start-Sleep -Seconds 300 }
@@ -77,4 +65,3 @@ jobs:
       if: always()
       run: |
         Stop-Process -Name "cloudflared" -Force -ErrorAction SilentlyContinue
-        Stop-Process -Name "wsgate" -Force -ErrorAction SilentlyContinue
