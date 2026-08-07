@@ -1,4 +1,4 @@
-name: Windows Web-Terminal Portal (Cloudflare)
+name: Windows Web-Terminal Portal (Pure JS)
 on:
   push:
   workflow_dispatch:
@@ -7,29 +7,38 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 360
     steps:
+    - name: Enable Pre-installed Windows OpenSSH Server
+      run: |
+        # 1. Enable and start the native built-in Windows SSH Service
+        Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 -ErrorAction SilentlyContinue
+        Start-Service sshd
+        Set-Service -Name sshd -StartupType 'Automatic'
+        
+        # 2. Open the firewall port natively
+        if (!(Get-NetFirewallRule -Name "OpenSSH-Server-In-TCP" -ErrorAction SilentlyContinue)) {
+            New-NetFirewallRule -Name "OpenSSH-Server-In-TCP" -DisplayName "OpenSSH Server (TCP-In)" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 22
+        }
+
     - name: Create Admin User
       run: |
         net user gowano Gomaa@123 /add
         net localgroup administrators gowano /add
 
-    - name: Launch Cloudflare Web Gateway and Establish Tunnel
+    - name: Launch Javascript Web Tunnel
       run: |
-        # 1. Install cloudflared cleanly using pre-installed npm to avoid executable file corruption bugs
-        npm install -g cloudflared
-
-        # 2. Expose the Windows command line stream over an anonymous Cloudflare web tunnel
-        Start-Process -FilePath "cloudflared" -ArgumentList "tunnel --url tcp://localhost:22" -NoNewWindow -RedirectStandardOutput cloudflare.log
+        # npx calls localtunnel directly using pure Javascript. No .exe binary to corrupt.
+        Start-Process -FilePath "npx.cmd" -ArgumentList "localtunnel --port 22" -NoNewWindow -RedirectStandardOutput tunnel.log
         
         $tunnelUrl = $null
         $timeout = 60
         while ($timeout -gt 0 -and -not $tunnelUrl) {
           Start-Sleep -Seconds 5
           $timeout -= 5
-          if (Test-Path cloudflare.log) {
-            $logContent = Get-Content cloudflare.log
-            # Extract the secure trycloudflare web link from logs
-            if ($logContent -match "https://[a-zA-Z0-9\-]+\.trycloudflare\.com") {
-              $tunnelUrl = $Matches
+          if (Test-Path tunnel.log) {
+            $logContent = Get-Content tunnel.log
+            # Extract the secure generated .loca.lt url from the text log
+            if ($logContent -match "https://[a-zA-Z0-9\-]+\.loca\.lt") {
+              $tunnelUrl = $Matches[0]
             }
           }
         }
@@ -40,15 +49,16 @@ jobs:
         }
         
         Write-Output "=========================================================="
-        Write-Output "||         ✅ SECURE CLOUDFLARE WEB GATEWAY STARTED       ||"
+        Write-Output "||        ✅ SECURE NATIVE WEB CONNECTION STARTED        ||"
         Write-Output "=========================================================="
         Write-Output "Web Link: $tunnelUrl"
         Write-Output "Username: gowano"
         Write-Output "Password: Gomaa@123"
         Write-Output "----------------------------------------------------------"
-        Write-Output "How to Connect from your Corporate Laptop:"
-        Write-Output "1. Copy the Web Link above (https://...trycloudflare.com)"
-        Write-Output "2. Open Firefox or Chrome on your VOIS laptop and paste it"
+        Write-Output "How to Connect from your VOIS Corporate Laptop:"
+        Write-Output "1. Copy the Web Link above (https://...loca.lt)"
+        Write-Output "2. Open Firefox or Chrome on your laptop and paste it."
+        Write-Output "3. Keep that browser tab open to maintain the proxy bypass."
         Write-Output "=========================================================="
         
         while ($true) { Start-Sleep -Seconds 300 }
