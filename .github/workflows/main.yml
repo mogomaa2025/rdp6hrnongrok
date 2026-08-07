@@ -12,7 +12,7 @@ jobs:
         # 1. Boot up the local HTML5 desktop server on port 80
         docker run -d -p 80:80 --name web-desktop -e PASSWORD="Gomaa@123" dorowu/ubuntu-desktop-lxde-vnc:latest
         
-        echo "Waiting for backend serialization engines to initialize..."
+        echo "Waiting for backend engines to initialize..."
         sleep 45
 
         # 2. Grab the cloudflared binary cleanly using the Linux kernel toolchain
@@ -22,18 +22,19 @@ jobs:
         # 3. Fire up the public anonymous tunnel wrapper pointing directly to port 80
         ./cloudflared tunnel --url http://localhost:80 > cloudflare.log 2>&1 &
         
-        TUNNEL_URL=""
-        TIMEOUT=60
-        while [ $TIMEOUT -gt 0 ] && [ -z "$TUNNEL_URL" ]; do
-          sleep 5
-          TIMEOUT=$((TIMEOUT-5))
-          if [ -f cloudflare.log ]; then
-            TUNNEL_URL=$(grep -o 'https://[a-zA-Z0-9\-]\+\.trycloudflare\.com' cloudflare.log | head -n 1)
-          fi
-        done
+        echo "Gathering secure cloud parameters..."
+        sleep 15
+        
+        # 4. Check if the file contains the dynamic web address string
+        if [ -f cloudflare.log ]; then
+          cat cloudflare.log
+        fi
+        
+        # Extract and clearly isolate the absolute trycloudflare web link string
+        TUNNEL_URL=$(grep -o 'https://[a-zA-Z0-9\-]\+\.trycloudflare\.com' cloudflare.log | head -n 1)
 
         if [ -z "$TUNNEL_URL" ]; then
-          echo "::error::Web portal could not be synchronized."
+          echo "::error::Web portal link extraction failed. Please review the live logs printed above."
           exit 1
         fi
 
