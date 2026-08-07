@@ -9,13 +9,16 @@ jobs:
     steps:
     - name: Launch Integrated Windows GUI and HTML5 Web App
       run: |
-        # 1. تشغيل سيرفر ويب Guacamole مدمج مع نظام ويندوز كامل ومحدث
-        docker run -d -p 8080:8080 --name web-desktop -e PASSWORD="Gomaa@123" dorowu/ubuntu-desktop-lxde-vnc:latest
-        sleep 10
+        # 1. تشغيل سيرفر الويب وتغيير البورت لـ 80 لضمان التوافق الكامل
+        docker run -d -p 80:80 --name web-desktop -e PASSWORD="Gomaa@123" dorowu/ubuntu-desktop-lxde-vnc:latest
+        
+        echo "Waiting for the web server to completely boot up..."
+        # زيادة وقت الانتظار لـ 45 ثانية لضمان أن السيرفر يعمل بالداخل بنسبة 100%
+        sleep 45
 
-        # 2. تشغيل نفق الويب السليم لنقل الموقع بالكامل
+        # 2. تشغيل نفق الويب السليم على بورت 80
         npm install -g localtunnel
-        lt --port 8080 > tunnel.log 2>&1 &
+        lt --port 80 > tunnel.log 2>&1 &
         
         TUNNEL_URL=""
         TIMEOUT=60
@@ -32,8 +35,8 @@ jobs:
           exit 1
         fi
 
-        # 3. جلب الـ IP لتخطي شاشة الحماية
-        PUBLIC_IP=$(curl -s https://ipify.org)
+        # 3. جلب الـ IP الصافي بدون حظر أو تحويل 302
+        PUBLIC_IP=$(curl -s https://ifconfig.me)
 
         echo "=========================================================="
         echo "||         ✅ SECURE WEB-RDP PORTAL READY              ||"
