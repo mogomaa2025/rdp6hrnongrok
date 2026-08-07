@@ -2,7 +2,7 @@ name: Production HTML5 Web-RDP Portal
 
 on:
   workflow_dispatch:
-  # NOTE2: triggering this on every push (`on: push`) means every commit spins up
+  # NOTE: triggering this on every push (`on: push`) means every commit spins up
   # a live remote desktop and burns runner minutes for up to 6 hours. Removed
   # that trigger — run it manually from the Actions tab instead.
 
