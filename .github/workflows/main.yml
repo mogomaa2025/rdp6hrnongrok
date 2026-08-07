@@ -1,18 +1,54 @@
-name: Windows Web-Terminal Portal (Tmate)
+name: Windows Web-Terminal Portal (Cloudflare)
 on:
   push:
   workflow_dispatch:
 jobs:
   rdp-setup:
     runs-on: windows-latest
-    timeout-minutes: 360  # GitHub Free max runtime is 6 hours
+    timeout-minutes: 360
     steps:
     - name: Create Admin User
       run: |
         net user gowano Gomaa@123 /add
         net localgroup administrators gowano /add
 
-    - name: Launch Unblockable Web Session
-      uses: mxschmitt/action-tmate@v3
-      with:
-        limit-access-to-actor: false
+    - name: Launch Cloudflare Web Gateway and Establish Tunnel
+      run: |
+        # 1. Install cloudflared cleanly using pre-installed npm to avoid executable file corruption bugs
+        npm install -g cloudflared
+
+        # 2. Expose the Windows command line stream over an anonymous Cloudflare web tunnel
+        Start-Process -FilePath "cloudflared" -ArgumentList "tunnel --url tcp://localhost:22" -NoNewWindow -RedirectStandardOutput cloudflare.log
+        
+        $tunnelUrl = $null
+        $timeout = 60
+        while ($timeout -gt 0 -and -not $tunnelUrl) {
+          Start-Sleep -Seconds 5
+          $timeout -= 5
+          if (Test-Path cloudflare.log) {
+            $logContent = Get-Content cloudflare.log
+            # Extract the secure trycloudflare web link from logs
+            if ($logContent -match "https://[a-zA-Z0-9\-]+\.trycloudflare\.com") {
+              $tunnelUrl = $Matches
+            }
+          }
+        }
+        
+        if (-not $tunnelUrl) {
+          Write-Output "::error::Web tunnel could not be established"
+          exit 1
+        }
+        
+        Write-Output "=========================================================="
+        Write-Output "||         ✅ SECURE CLOUDFLARE WEB GATEWAY STARTED       ||"
+        Write-Output "=========================================================="
+        Write-Output "Web Link: $tunnelUrl"
+        Write-Output "Username: gowano"
+        Write-Output "Password: Gomaa@123"
+        Write-Output "----------------------------------------------------------"
+        Write-Output "How to Connect from your Corporate Laptop:"
+        Write-Output "1. Copy the Web Link above (https://...trycloudflare.com)"
+        Write-Output "2. Open Firefox or Chrome on your VOIS laptop and paste it"
+        Write-Output "=========================================================="
+        
+        while ($true) { Start-Sleep -Seconds 300 }
