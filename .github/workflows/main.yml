@@ -1,0 +1,69 @@
+name: Windows Web-RDP via Cloudflare
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  rdp-setup:
+    runs-on: windows-latest
+    timeout-minutes: 360  # GitHub Free max runtime is 6 hours
+    steps:
+    - name: Download and Install Cloudflare Tunnel
+      run: |
+        Invoke-WebRequest -Uri "https://github.com" -OutFile "cloudflared.msi"
+        Start-Process msiexec.exe -ArgumentList "/i cloudflared.msi /quiet /norestart" -NoNewWindow -Wait
+        Remove-Item "cloudflared.msi"
+
+    - name: Enable RDP and Firewall
+      run: |
+        Set-ItemProperty -Path "HKLM:\System\CurrentControlSet\Control\Terminal Server" -Name "fDenyTSConnections" -Value 0
+        Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+        New-NetFirewallRule -DisplayName "Allow RDP via Tunnel" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 3389
+
+    - name: Create Admin User
+      run: |
+        net user gowano Gomaa@123 /add
+        net localgroup administrators gowano /add
+
+    - name: Start Cloudflare Tunnel
+      run: |
+        # Launches an anonymous cloudflare web tunnel directly attached to local RDP port
+        Start-Process -FilePath "C:\Program Files\cloudflared\cloudflared.exe" -ArgumentList "tunnel --url tcp://localhost:3389" -NoNewWindow -RedirectStandardOutput cloudflare.log
+        
+        $tunnelUrl = $null
+        $timeout = 60
+        while ($timeout -gt 0 -and -not $tunnelUrl) {
+          Start-Sleep -Seconds 5
+          $timeout -= 5
+          if (Test-Path cloudflare.log) {
+            $logContent = Get-Content cloudflare.log
+            # Extract the raw trycloudflare web link from logs
+            if ($logContent -match "https://[a-zA-Z0-9\-]+\.trycloudflare\.com") {
+              $tunnelUrl = $Matches[0]
+            }
+          }
+        }
+        
+        if (-not $tunnelUrl) {
+          Write-Output "::error::Cloudflare tunnel could not be established"
+          exit 1
+        }
+        
+        Write-Output "=========================================================="
+        Write-Output "||         ✅ SECURE WEB-RDP CONNECTION STARTED       ||"
+        Write-Output "=========================================================="
+        Write-Output "Web Link: $tunnelUrl"
+        Write-Output "Username: gowano"
+        Write-Output "Password: Gomaa@123"
+        Write-Output "----------------------------------------------------------"
+        Write-Output "How to Connect from your Corporate Laptop:"
+        Write-Output "1. Copy the Web Link above (https://...trycloudflare.com)"
+        Write-Output "2. Open Firefox or Chrome and paste the URL"
+        Write-Output "3. Log in inside your browser tab with the credentials above"
+        Write-Output "=========================================================="
+        
+        while ($true) { Start-Sleep -Seconds 300 }
+
+    - name: Cleanup Tunnel
+      if: always()
+      run: |
+        Stop-Process -Name "cloudflared" -Force -ErrorAction SilentlyContinue
