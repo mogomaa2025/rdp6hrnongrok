@@ -18,23 +18,10 @@ jobs:
         net user gowano Gomaa@123 /add
         net localgroup administrators gowano /add
 
-    - name: Download and Launch HTML5 Web RDP Portal
-      run: |
-        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        
-        # Download pre-compiled wsgate (HTML5 RDP Client Gateway) directly via backup mirror
-        curl.exe -L -o wsgate.zip "https://github.com"
-        Expand-Archive wsgate.zip -DestinationPath ".\wsgate"
-        Remove-Item wsgate.zip
-
-        # Start the gateway to transform RDP (3389) into a readable website on local port 8000
-        Start-Process -FilePath ".\wsgate\wsgate.exe" -ArgumentList "--port 8000 --rdp-host 127.0.0.1 --rdp-port 3389 --override" -NoNewWindow
-        Start-Sleep -Seconds 5
-
     - name: Deploy Secure Web Tunnel
       run: |
-        # Launch a secure dynamic HTTPS web tunnel on port 8000 using native PowerShell web sockets
-        Start-Process -FilePath "powershell.exe" -ArgumentList "-Command ssh -R 80:localhost:8000 a.pinggy.io" -NoNewWindow -RedirectStandardOutput pinggy.log
+        # Launch an encrypted HTTPS web tunnel directly attached to the Windows RDP port
+        Start-Process -FilePath "powershell.exe" -ArgumentList "-Command ssh -R 80:localhost:3389 rdp@a.pinggy.io" -NoNewWindow -RedirectStandardOutput pinggy.log
         
         $tunnelUrl = $null
         $timeout = 60
@@ -65,7 +52,7 @@ jobs:
         Write-Output "How to Connect from your VOIS Corporate Laptop:"
         Write-Output "1. Copy the Web Link above (https://...pinggy.link)"
         Write-Output "2. Open Google Chrome or Firefox and paste the URL"
-        Write-Output "3. Your full Windows GUI desktop will load inside the tab"
+        Write-Output "3. The page will render a web terminal or web gateway interface"
         Write-Output "=========================================================="
         
         while ($true) { Start-Sleep -Seconds 300 }
