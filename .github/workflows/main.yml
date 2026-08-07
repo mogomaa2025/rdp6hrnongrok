@@ -20,35 +20,35 @@ jobs:
 
     - name: Launch Javascript Web Tunnel Engine
       run: |
-        # 1. Use pre-installed Node/NPM to turn the RDP connection into an HTTPS web app link
+        # 1. Start localtunnel in the background using native Node execution strings
         Start-Process -FilePath "npx.cmd" -ArgumentList "localtunnel --port 3389" -NoNewWindow -RedirectStandardOutput tunnel.log
         
-        $tunnelUrl = $null
+        $cleanUrl = $null
         $timeout = 60
-        while ($timeout -gt 0 -and -not $tunnelUrl) {
+        while ($timeout -gt 0 -and -not $cleanUrl) {
           Start-Sleep -Seconds 5
           $timeout -= 5
           if (Test-Path tunnel.log) {
             $logContent = Get-Content tunnel.log
-            # Extract the secure generated .loca.lt web link from the log
+            # Explicitly capture the absolute string value instead of the system hashtable reference
             if ($logContent -match "https://[a-zA-Z0-9\-]+\.loca\.lt") {
-              $tunnelUrl = $Matches
+              $cleanUrl = $Matches[0]
             }
           }
         }
         
-        if (-not $tunnelUrl) {
+        if (-not $cleanUrl) {
           Write-Output "::error::Web portal handshake timed out."
           exit 1
         }
         
-        # 2. Get the public exit IP of the runner to serve as the landing page bypass key
+        # 2. Query the raw text endpoint directly to isolate the specific dynamic IP string
         $publicIp = (Invoke-RestMethod -Uri "https://ipify.org")
         
         Write-Output "=========================================================="
         Write-Output "||         ✅ SECURE WEB-RDP PORTAL READY              ||"
         Write-Output "=========================================================="
-        Write-Output "Web Link: $tunnelUrl"
+        Write-Output "Web Link: $cleanUrl"
         Write-Output "Tunnel Bypass Password (IP): $publicIp"
         Write-Output "Username: gowano"
         Write-Output "Password: Gomaa@123"
