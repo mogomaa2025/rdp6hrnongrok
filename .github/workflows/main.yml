@@ -2,9 +2,9 @@ name: Production HTML5 Web-RDP Portal
 
 on:
   workflow_dispatch:
-  # NOTE: triggering this on every push (`on: push`) means every commit spins up
-  # a live remote desktop and burns runner minutes for up to 6 hours. Removed
-  # that trigger — run it manually from the Actions tab instead.
+  # NOTE: this spins up a live remote desktop and can run for up to 6 hours,
+  # so it's intentionally manual-trigger only (no "on: push"). Run it from the
+  # Actions tab -> this workflow -> "Run workflow".
 
 jobs:
   deploy-portal:
@@ -14,6 +14,8 @@ jobs:
     steps:
       - name: Launch Docker Gateway & Secure Cloudflare Tunnel
         run: |
+          set -e
+
           # 1. Boot up the local HTML5 desktop server on port 80
           docker run -d -p 80:80 --name web-desktop \
             -e PASSWORD="${{ secrets.VNC_PASSWORD }}" \
@@ -23,14 +25,14 @@ jobs:
           sleep 45
 
           # 2. Grab the cloudflared binary via Cloudflare's stable "latest" alias.
-          #    This alias 302-redirects to the real binary asset — curl -L follows
-          #    it and writes the actual executable, not an HTML page.
-          #    --fail makes curl abort loudly if it ever gets an error page instead.
+          #    This alias 302-redirects to the real binary asset. curl -L follows
+          #    it, so we get the actual executable, not an HTML page.
+          #    --fail makes curl exit non-zero if it ever gets an error page.
           curl -L --fail -o cloudflared \
             https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
           chmod +x cloudflared
 
-          # Sanity check: confirm this is really an ELF binary before trusting it.
+          # Sanity check: confirm this is really an ELF binary before running it.
           if ! file cloudflared | grep -q ELF; then
             echo "::error::Downloaded file is not a valid Linux binary. Aborting."
             file cloudflared
@@ -48,8 +50,7 @@ jobs:
             cat cloudflare.log
           fi
 
-          # 4. Poll for the tunnel URL instead of relying on one fixed sleep —
-          #    cloudflared occasionally takes longer than 15s to register.
+          # 4. Poll for the tunnel URL instead of relying on one fixed sleep.
           TUNNEL_URL=""
           for i in $(seq 1 20); do
             TUNNEL_URL=$(grep -o 'https://[a-zA-Z0-9\-]\+\.trycloudflare\.com' cloudflare.log | head -n 1)
@@ -81,7 +82,7 @@ jobs:
             echo ""
             echo "**Link:** $TUNNEL_URL"
             echo ""
-            echo "Password is set via the \`VNC_PASSWORD\` repo secret — not printed to logs."
+            echo "Password is set via the \`VNC_PASSWORD\` repo secret and not printed to logs."
           } >> "$GITHUB_STEP_SUMMARY"
 
           # Keep the job alive, leaving a safety margin under the 360-min hard limit.
