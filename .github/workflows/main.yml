@@ -5,6 +5,8 @@ on:
   # NOTE: this spins up a live remote desktop and can run for up to 6 hours,
   # so it's intentionally manual-trigger only (no "on: push"). Run it from the
   # Actions tab -> this workflow -> "Run workflow".
+  # Ubuntu Linux desktop (not Windows), with Antigravity CLI and OpenCode
+  # installed inside the desktop container.
 
 jobs:
   deploy-portal:
@@ -18,11 +20,27 @@ jobs:
 
           # 1. Boot up the local HTML5 desktop server on port 80
           docker run -d -p 80:80 --name web-desktop \
-            -e PASSWORD="${{ secrets.VNC_PASSWORD }}" \
+            -e PASSWORD=${{ secrets.VNC_PASSWORD }} \
             dorowu/ubuntu-desktop-lxde-vnc:latest
 
           echo "Waiting for backend engines to initialize..."
           sleep 45
+
+          # 1b. Install Antigravity CLI and OpenCode inside the Ubuntu
+          #     desktop container, so they are available in the VNC session.
+          #     Sign-in (Antigravity/Google) and provider keys (OpenCode)
+          #     are still done manually inside the desktop.
+          docker exec web-desktop bash -c '
+            set -e
+            apt-get update
+            apt-get install -y curl git ca-certificates
+            curl -fsSL https://antigravity.google/cli/install.sh | bash
+            curl -fsSL https://opencode.ai/v2/install | bash
+            ln -sf "$HOME/.local/bin/agy" /usr/local/bin/agy || true
+            ln -sf "$HOME/.opencode/bin/opencode" /usr/local/bin/opencode || true
+            agy --version
+            opencode --version
+          '
 
           # 2. Grab the cloudflared binary via Cloudflare's stable "latest" alias.
           #    This alias 302-redirects to the real binary asset. curl -L follows
@@ -53,7 +71,7 @@ jobs:
           # 4. Poll for the tunnel URL instead of relying on one fixed sleep.
           TUNNEL_URL=""
           for i in $(seq 1 20); do
-            TUNNEL_URL=$(grep -o 'https://[a-zA-Z0-9\-]\+\.trycloudflare\.com' cloudflare.log | head -n 1)
+            TUNNEL_URL=$(grep -o 'https://[a-zA-Z0-9\-]+\.trycloudflare\.com' cloudflare.log | head -n 1)
             if [ -n "$TUNNEL_URL" ]; then
               break
             fi
